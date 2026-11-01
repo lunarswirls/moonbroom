@@ -139,6 +139,29 @@ copy, regardless of input order. Identical copies of other products are used
 once; conflicting copies without an explicit replacement rule raise an error.
 The same selection helper is used by interval calibration preparation.
 
+Within the selected products, `0xFADE` rows are excluded from phase estimation,
+identical duplicate records are used once, and unresolved valid-counter
+conflicts are flagged and excluded. This resolves the missing-marker/measured
+pair at VCDU 143472 in `S9801004.B` and the identical final records at VCDU
+163564 in `S9801017.B`. The original rows remain intact. The complete policy
+and its official references are documented in [level0.md](level0.md).
+Record selection runs again after joining products, so overlapping file
+boundaries receive the same treatment as duplicates inside a file.
+
+Every affected mission shard writes `context_sunpulse.csv.gz`, containing all
+its pulse context, original eight-byte hex records, selected flags, exclusion
+reasons and duplicate references. The shard's status includes
+`sunpulse_filter_counts` and `sunpulse_filter_policy`. These are contextual
+diagnostics, so counts must not be summed across overlapping shards as if
+they were distinct mission records. The daily release builder likewise writes
+`sunpulse.csv.gz`, and interval preparation returns the `sunpulse` audit table.
+The filtering does not repair damaged merged telemetry or relax its strict
+header checks. Upgrading requires a new output directory so existing products
+retain their original code provenance. The default pseudo-calibration config
+now writes to `output/mission_processed_sunpulse`; previous runs remain in
+their original directories. Restart the pseudo-calibration script to use the
+updated reader, because an already-running process retains its loaded code.
+
 Outages are matched against merged **ERT**, including in clock-only runs.
 Each two-second received frame is tested for overlap. The official table has
 minute precision; the default conservatively includes the entire stated stop

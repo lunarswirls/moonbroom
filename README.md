@@ -3,6 +3,12 @@
 Python tools for postprocessing Lunar Prospector Magnetometer and Electron
 Reflectometer data.
 
+For an LP archive already downloaded locally, use the
+[Kebne/Slurm workflow](cluster_tools/README.md) to upload the files, run
+pseudocalibration on the cluster, and queue the OMNI-driven Shue magnetopause
+survey after successful processing. The scripts and cluster configuration live
+in `cluster_tools/`.
+
 ## Install
 
 Create an isolated environment in this checkout, then install:

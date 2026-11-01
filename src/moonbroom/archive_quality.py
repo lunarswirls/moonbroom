@@ -83,10 +83,10 @@ def select_sunpulse_paths(paths):
 
 def read_sunpulse_products(paths, *, frames=None, strict=True):
     """Select before decoding, so obsolete pulses cannot survive deduplication."""
-    from .level0 import read_sunpulse
+    from .level0 import read_sunpulse, select_sunpulse_records
     selected, decisions = select_sunpulse_paths(paths)
     tables = [read_sunpulse(path, frames=frames, strict=strict) for path in selected]
-    result = pd.concat(tables, ignore_index=True) if tables else pd.DataFrame(
+    result = select_sunpulse_records(pd.concat(tables, ignore_index=True)) if tables else pd.DataFrame(
         columns=['timing_valid', 'pulse_clock_s', 'estimated', 'uncertainty_s'])
     result.attrs['product_selection'] = decisions
     return result

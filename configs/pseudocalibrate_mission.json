@@ -1,5 +1,5 @@
 {
-  "output_directory": "../output/mission_processed",
+  "output_directory": "../output/mission_processed_sunpulse",
   "kernels": [
     "../spice_kernels/lp_ask_980111-980531.bsp",
     "../spice_kernels/lp_ask_980601-981031.bsp",

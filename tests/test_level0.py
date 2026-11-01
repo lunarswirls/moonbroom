@@ -378,6 +378,71 @@ def test_sunpulse_previous_major_fade_and_estimate_uncertainty(tmp_path):
     assert np.isnan(out["pulse_clock_s"].iloc[2])
 
 
+@pytest.mark.parametrize('marker_first', [True, False])
+def test_official_fade_and_measured_same_counter_are_retained_and_resolved(tmp_path, marker_first):
+    path = tmp_path / 'S9801004.B'
+    measured = bytes.fromhex('023070d3d6000000')
+    marker = bytes.fromhex('023070fade000001')
+    pair = [marker, measured] if marker_first else [measured, marker]
+    original = bytes.fromhex('02306eb2a7000000') + b''.join(pair)
+    path.write_bytes(original)
+    out = read_sunpulse(path)
+    assert len(out) == 3 and out['record_index'].tolist() == [0, 1, 2]
+    assert b''.join(bytes.fromhex(value) for value in out['raw_record_hex']) == original
+    assert out['vcdu_unwrapped'].tolist() == [143470, 143472, 143472]
+    assert out['pulse_filter_reason'].tolist() == (['selected', 'no_pulse', 'selected']
+                                                  if marker_first else ['selected', 'selected', 'no_pulse'])
+    selected = out.loc[out['timing_valid'] & out['vcdu'].eq(143472)].iloc[0]
+    assert selected['pulse_counts'] == 0xd3d6 and not selected['estimated']
+    assert selected['pulse_clock_s'] == pytest.approx(286942.1277777778)
+    assert not out['pulse_conflict'].any()
+    assert path.read_bytes() == original
+
+
+def test_official_identical_final_sunpulse_record_is_audited(tmp_path):
+    path = tmp_path / 'S9801017.B'
+    path.write_bytes(bytes.fromhex('027eea81c5000000' '027eeca2f4000000' '027eeca2f4000000'))
+    out = read_sunpulse(path)
+    assert len(out) == 3
+    assert out['timing_valid'].tolist() == [True, True, False]
+    assert out['pulse_filter_reason'].tolist() == ['selected', 'selected', 'duplicate_record']
+    assert out['pulse_reference_id'].iloc[2] == out['pulse_record_id'].iloc[1]
+    assert out['pulse_clock_s'].iloc[2] == out['pulse_clock_s'].iloc[1]
+    assert out['raw_record_hex'].iloc[2] == out['raw_record_hex'].iloc[1]
+
+
+def test_repeated_pulse_reports_prefer_measured_without_merging_major_frame_epochs(tmp_path):
+    path = tmp_path / 'S9906000.B'
+    rows = [(2, 7200, 9, 1), (4, 7200, 0, 0), (18, 7200, 0, 0)]
+    path.write_bytes(b''.join(vcdu.to_bytes(3, 'big') + struct.pack('>HHB', pulse, uncertainty, flag)
+                              for vcdu, pulse, uncertainty, flag in rows))
+    out = read_sunpulse(path)
+    assert out['pulse_clock_s'].tolist() == [4, 4, 36]
+    assert out['timing_valid'].tolist() == [False, True, True]
+    assert out['pulse_filter_reason'].iloc[0] == 'duplicate_pulse_time'
+    assert out['pulse_reference_id'].iloc[0] == out['pulse_record_id'].iloc[1]
+    assert out['uncertainty_s'].iloc[0] == .005
+
+
+@pytest.mark.parametrize('strict', [True, False])
+def test_sunpulse_backward_counter_order_still_raises(tmp_path, strict):
+    path = tmp_path / 'sun.B'
+    path.write_bytes(b''.join(vcdu.to_bytes(3, 'big') + struct.pack('>HHB', 7200, 0, 0)
+                              for vcdu in [2, 4, 2]))
+    with pytest.raises(ValueError, match='chronological'):
+        read_sunpulse(path, strict=strict)
+
+
+def test_sunpulse_duplicate_counter_does_not_create_a_rollover(tmp_path):
+    path = tmp_path / 'sun.B'
+    rows = [(2**24 - 2, 50400), (2**24 - 2, 50400), (0, 54000)]
+    path.write_bytes(b''.join(vcdu.to_bytes(3, 'big') + struct.pack('>HHB', pulse, 0, 0)
+                              for vcdu, pulse in rows))
+    out = read_sunpulse(path)
+    assert out['vcdu_unwrapped'].tolist() == [2**24 - 2, 2**24 - 2, 2**24]
+    assert out['timing_valid'].tolist() == [True, False, True]
+
+
 def test_burst_er_pipeline_reassembles_all_twenty_packets(tmp_path):
     records = []
     marker = bytearray(82)

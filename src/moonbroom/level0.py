@@ -219,6 +219,60 @@ def clock_to_utc(clock_s, frames):
     return result
 
 
+def select_sunpulse_records(pulses):
+    """Select pulse observations without removing or overwriting source rows.
+
+    SOFTGUID pp. 65-66 filters FADE and redundant pulse times. Identical
+    same-counter records are redundant, but differing valid observations at
+    one counter have no documented precedence and are excluded as conflicts.
+    Run this again after joining files to handle their overlapping boundaries.
+    """
+    out = pulses.copy()
+    out['pulse_selected'] = out['pulse_valid'].astype(bool)
+    out['pulse_conflict'] = False
+    out['pulse_reference_id'] = ''
+    out['pulse_filter_reason'] = 'selected'
+    for mask, reason in (
+        (~out['pulse_valid'], 'outside_pulse_window'),
+        (~out['source_flag'].isin([0, 1]), 'invalid_source_flag'),
+        (~out['counter_valid'], 'invalid_counter'),
+        (out['pulse_counts'].eq(0xfade), 'no_pulse'),
+    ):
+        out.loc[mask, 'pulse_filter_reason'] = reason
+    # Source ordering is preserved. Canonical choices are deterministic even
+    # when callers supply overlapping files in a different order.
+    eligible = out.loc[out['pulse_valid']].sort_values(
+        ['source_file', 'record_index'], kind='stable')
+    duplicate_counters = eligible['vcdu_unwrapped'].duplicated(keep=False)
+    fields = ['pulse_counts', 'uncertainty_counts', 'source_flag']
+    for _, group in eligible.loc[duplicate_counters].groupby('vcdu_unwrapped', sort=False):
+        if len(group[fields].drop_duplicates()) > 1:
+            out.loc[group.index, ['pulse_selected', 'pulse_conflict', 'pulse_filter_reason']] = (
+                False, True, 'conflicting_counter')
+        else:
+            kept, redundant = group.iloc[0], group.index[1:]
+            out.loc[redundant, 'pulse_selected'] = False
+            out.loc[redundant, 'pulse_filter_reason'] = 'duplicate_record'
+            out.loc[redundant, 'pulse_reference_id'] = kept['pulse_record_id']
+    # Repeated reports of the same physical pulse can also occur at different
+    # counters. Keep a measured report ahead of an estimated report, as in the
+    # existing spin-phase reconstruction. Do not deduplicate raw SSTIM alone:
+    # its major-frame-relative value repeats after the 32-second boundary.
+    eligible = out.loc[out['pulse_selected']].sort_values(
+        ['pulse_clock_s', 'estimated', 'source_file', 'record_index'], kind='stable')
+    duplicates = eligible['pulse_clock_s'].duplicated(keep=False)
+    for _, group in eligible.loc[duplicates].groupby('pulse_clock_s', sort=False):
+        kept, redundant = group.iloc[0], group.index[1:]
+        out.loc[redundant, 'pulse_selected'] = False
+        out.loc[redundant, 'pulse_filter_reason'] = 'duplicate_pulse_time'
+        out.loc[redundant, 'pulse_reference_id'] = kept['pulse_record_id']
+    out['timing_valid'] = out['pulse_selected']
+    out.attrs['record_filter_counts'] = {
+        str(reason): int(count) for reason, count in out['pulse_filter_reason'].value_counts().items()}
+    out.attrs['record_filter_policy'] = 'FADE exclusion, exact record/pulse deduplication, unresolved valid-counter conflicts excluded'
+    return out
+
+
 def read_sunpulse(path, *, frames=None, strict=True):
     """Read official eight-byte SUNPULSE records and reconstruct pulse clocks
 
@@ -226,8 +280,11 @@ def read_sunpulse(path, *, frames=None, strict=True):
     occurred within the preceding four seconds, so major-frame wrap is
     resolved against that interval. 0xFADE means no pulse. Source flag one
     indicates a reconstructed pulse, not a measured sun-sensor detection.
+    All source rows, including FADE, duplicates and conflicts, are retained.
+    timing_valid selects only usable observations. Duplicate counters are
+    resolved after pulse validation, without an arbitrary keep-last rule.
     strict=False retains odd-counter records with counter_valid=False and
-    timing_valid=False; counter ordering violations still raise.
+    timing_valid=False; backward counter ordering violations still raise.
     """
     path = Path(path).expanduser()
     label = path if path.suffix.lower() == ".lbl" else None
@@ -257,9 +314,8 @@ def read_sunpulse(path, *, frames=None, strict=True):
     if not out.empty:
         counter = out["vcdu"].to_numpy(np.int64)
         differences = (np.diff(counter) + 2**24) % 2**24
-        if ((strict and (counter % 2 != 0).any()) or (differences == 0).any()
-                or (differences >= 2**23).any()):
-            raise ValueError("SUNPULSE records require increasing even VCDU counters")
+        if (strict and (counter % 2 != 0).any()) or (differences >= 2**23).any():
+            raise ValueError(f"SUNPULSE records require chronological even VCDU counters: {path}")
         base = counter[0]
         if frames is not None and not frames.empty:
             base += int(round((frames["vcdu_unwrapped"].iloc[0] - base) / 2**24)) * 2**24
@@ -270,6 +326,8 @@ def read_sunpulse(path, *, frames=None, strict=True):
     out["counter_valid"] = out["vcdu"].mod(2).eq(0)
     out["source_file"] = str(path.resolve())
     out["record_index"] = np.arange(len(out))
+    out['raw_record_hex'] = [record.hex() for record in records]
+    out['pulse_record_id'] = out['source_file'] + ':' + out['record_index'].astype(str)
     frame_clock = unwrapped*2.0
     pulse = (unwrapped - unwrapped % 16)*2.0 + out["pulse_counts"].to_numpy(float) / 1800
     pulse = np.where(pulse > frame_clock, pulse - 32, pulse)
@@ -279,10 +337,10 @@ def read_sunpulse(path, *, frames=None, strict=True):
     out["pulse_clock_s"] = np.where(valid, pulse, np.nan)
     out["uncertainty_s"] = out["uncertainty_counts"] / 1800
     out["estimated"] = out["source_flag"].eq(1)
-    out["timing_valid"] = valid
+    out["pulse_valid"] = valid
     out["pulse_utc"] = (clock_to_utc(out["pulse_clock_s"], frames) if frames is not None
                          else pd.Series(pd.NaT, index=out.index, dtype="datetime64[ns, UTC]"))
-    return out
+    return select_sunpulse_records(out)
 
 
 def write_level0_tables(products, out_dir):

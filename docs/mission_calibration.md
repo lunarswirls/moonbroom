@@ -248,6 +248,9 @@ engineering differences are not silently accepted for full telemetry decoding.
 
 With `sunpulse_strict=False`, odd-counter SUNPULSE records remain in the
 returned `sunpulse` table with `counter_valid=False` and `timing_valid=False`.
-Their pulse clocks stay missing. Counter-order violations still raise. These
+Their pulse clocks stay missing. Backward counter-order violations still raise.
+Documented no-pulse markers and redundant pulse records are handled by the
+[SUNPULSE record selection policy](level0.md), with every original row and its
+selection reason retained in the returned `sunpulse` table. These
 options allow valid portions of imperfect archive files to be processed
 without inventing pulses or discarding their source-quality evidence.

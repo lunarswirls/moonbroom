@@ -241,6 +241,7 @@ def build_native_release(config):
             _csv(offsets,target/'local_offsets.csv')
             _csv(mag_hardware_calibration_checks(calibrated),target/'mag_hardware_checks.csv')
             _csv(events,target/'quality_events.csv')
+            _csv(pulses,target/'sunpulse.csv.gz')
             if not subcom.empty:
                 _csv(subcom.drop(columns=['raw_dsc'], errors='ignore'),target/'digital_subcom.csv')
             if 'overlap_records' in products:
@@ -250,6 +251,7 @@ def build_native_release(config):
                 files.append(dict(path=str(path.relative_to(root)),bytes=path.stat().st_size,sha256=sha256(path)))
             record.update(status='processed', raw_rows=len(raw), calibrated_rows=int(calibrated['calibration_valid'].sum()),
                           utc_valid_rows=int(raw['utc'].notna().sum()), payload_audit=audit, products=files, sunpulse_inputs=sunpulse_inputs,
+                          sunpulse_filter_counts=pulses.attrs.get('record_filter_counts', {}),
                           utc_start=str(raw['utc'].min()),utc_stop=str(raw['utc'].max()),
                           ert_start=str(frames['ert'].min()), ert_stop=str(frames['ert'].max()),
                           quality_event_rows=len(events), timing_error=timing_error,

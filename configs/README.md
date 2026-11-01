@@ -1,5 +1,10 @@
 # Run configurations
 
+For processing an uploaded local archive on Kebne, see
+[cluster_tools/README.md](../cluster_tools/README.md). Its cluster configuration
+reuses these scientific settings, relocates the download manifests, and links
+the Slurm pseudocalibration and magnetopause jobs to the same processed outputs.
+
 Run these commands from this standalone `moonbroom` checkout. Configuration
 paths resolve relative to their own files. Create a dedicated environment and
 install the dependencies declared by this repository:

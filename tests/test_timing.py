@@ -101,6 +101,22 @@ def test_missing_sun_pulses_never_create_a_slow_artificial_spin():
     assert not reconstruct_spin_phase(samples, pulses, allow_estimated=False)["spin_phase_valid"].any()
 
 
+def test_conflicting_valid_sunpulse_records_cannot_be_bridged(tmp_path):
+    import struct
+    path = tmp_path / 'sun.B'
+    rows = [(14, 46800), (16, 50400), (18, 1800), (18, 3600), (20, 10800), (22, 19800)]
+    path.write_bytes(b''.join(vcdu.to_bytes(3, 'big') + struct.pack('>HHB', pulse, 0, 0)
+                              for vcdu, pulse in rows))
+    pulses = read_sunpulse(path)
+    conflicting = pulses.loc[pulses['vcdu'].eq(18)]
+    assert conflicting['pulse_valid'].all() and conflicting['pulse_conflict'].all()
+    assert not conflicting['timing_valid'].any()
+    result = reconstruct_spin_phase(pd.DataFrame({'clock_s': [27, 30, 35, 40.5]}),
+                                    pulses, max_gap_s=12)
+    assert result['spin_phase_valid'].tolist() == [True, False, False, True]
+    assert result['spin_phase_deg'].iloc[[1, 2]].isna().all()
+
+
 def test_command_arrival_adds_uplink_without_any_telemetry_buffering(timing_kernels):
     from moonbroom import annotate_command_actions, reconstruct_command_times
     commands = pd.DataFrame(dict(utc=['1999-03-01T03:00:00Z', '1999-03-01T03:00:01Z'],

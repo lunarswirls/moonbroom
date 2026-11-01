@@ -216,6 +216,10 @@ def process_shard(paths, slices, source, start, stop, sunpulse_paths, config, ba
     realtime = raw.loc[raw["mode"].eq("realtime")].copy()
     pulses = read_sunpulse_products(sunpulse_paths, frames=frames, strict=False)
     if not pulses.empty:
+        # Context-only ancillary audit: every original pulse row, its bytes,
+        # selection reason and any duplicate reference survive CSV export.
+        output['context_sunpulse'] = pulses
+    if not pulses.empty:
         phase = reconstruct_spin_phase(realtime, pulses)
     else:
         phase = realtime.assign(spin_phase_valid=False, spin_phase_deg=np.nan, spin_period_s=np.nan)
@@ -310,6 +314,8 @@ def process_shard(paths, slices, source, start, stop, sunpulse_paths, config, ba
     stats['attitude_supported_mag_rows'] = int(native['attitude_quality_valid'].sum())
     stats['mager_command_transition_mag_rows'] = int(native['mager_command_transition'].sum())
     stats['sunpulse_selection'] = pulses.attrs.get('product_selection', [])
+    stats['sunpulse_filter_counts'] = pulses.attrs.get('record_filter_counts', {})
+    stats['sunpulse_filter_policy'] = pulses.attrs.get('record_filter_policy')
     return output, stats
 
 
@@ -353,7 +359,7 @@ def _shard_inputs(entries, position, start, stop, halo):
     return paths, slices, cycle
 
 
-def process_mission(plan, downloads, config):
+def process_mission(plan, downloads, config, *, stop_requested=None):
     """Process verified local files; resume only matching inputs/code/products."""
     config = {'allow_incomplete_final_record': True, **config}
     validate_plan(plan)
@@ -421,6 +427,8 @@ def process_mission(plan, downloads, config):
     size, halo = config.get("records_per_shard", 1800), config.get("halo_records", 128)
     for position, entry in enumerate(entries):
         for start in range(0, entry["records"], size):
+            if stop_requested is not None and stop_requested():
+                raise InterruptedError("Mission processing stopped between shards; rerun to resume")
             stop = min(start + size, entry["records"])
             shard = Path(entry["volume"]) / (Path(entry["path"]).stem + f"_{start:06d}")
             target = output / "shards" / shard

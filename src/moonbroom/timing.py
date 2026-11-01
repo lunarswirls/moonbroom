@@ -192,6 +192,14 @@ def reconstruct_spin_phase(samples, sunpulse, *, clock_col="clock_s", max_gap_s=
     period = clocks[safe + 1] - clocks[safe]
     valid = (np.isfinite(values) & (index >= 0) & (index < len(clocks) - 1)
              & (period > 0) & (period <= max_gap_s))
+    if 'pulse_conflict' in sunpulse:
+        # Conflicting valid observations have no documented precedence. Do
+        # not bridge their four-second collection window even when a caller
+        # permits a longer interpolation gap. This is a conservative mask,
+        # not a reconstruction of a pulse that the archive cannot resolve.
+        ends = sunpulse.loc[sunpulse['pulse_conflict'], 'vcdu_unwrapped'].unique() * 2.0
+        for end in ends:
+            valid &= ~((clocks[safe] <= end) & (clocks[safe + 1] >= end - 4))
     phase = (values - clocks[safe]) / period * 360
     estimated = pulses["estimated"].to_numpy(bool)
     uncertainty = pulses["uncertainty_s"].to_numpy(float)

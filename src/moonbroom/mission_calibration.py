@@ -64,7 +64,7 @@ def prepare_archive_interval(paths, sunpulse_paths, reference_path, *, kernels,
             "angles": products["er_angles"].merge(summary[["accumulation_id", "mode"]],
                                                    on="accumulation_id", validate="many_to_one"),
             "accumulations": summary,
-            "digital_subcom": products["digital_subcom"], "timing": timing}
+            "digital_subcom": products["digital_subcom"], "timing": timing, "sunpulse": pulses}
 
 
 def save_interval_cache(tables, directory):

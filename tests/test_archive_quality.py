@@ -1,6 +1,7 @@
 """Scientific regressions for official ancillary formats and quality propagation."""
 
 import csv
+import struct
 from pathlib import Path
 
 import numpy as np
@@ -61,6 +62,53 @@ def test_identical_pulse_copies_and_label_binary_pair_are_one_product(tmp_path):
     chosen, log = select_sunpulse_paths([*paths, label])
     assert chosen == [str(label.resolve())]
     assert len(log[0]['superseded']) == 1
+
+
+@pytest.mark.parametrize('conflict', [False, True])
+def test_overlapping_sunpulse_files_resolve_records_after_product_selection(tmp_path, conflict):
+    first, second = tmp_path / 'S9801004.B', tmp_path / 'S9801011.B'
+    overlap = 27000 if not conflict else 26640
+    for path, rows in [(first, [(6, 18000), (8, 27000)]), (second, [(8, overlap), (10, 32400)])]:
+        path.write_bytes(b''.join(vcdu.to_bytes(3, 'big') + struct.pack('>HHB', pulse, 0, 0)
+                                  for vcdu, pulse in rows))
+    for paths in ([first, second], [second, first]):
+        out = read_sunpulse_products(paths)
+        assert len(out) == 4 and out['pulse_record_id'].is_unique
+        assert len(out.attrs['product_selection']) == 2
+        shared = out.loc[out['vcdu'].eq(8)]
+        if conflict:
+            assert shared['pulse_conflict'].all()
+            assert not shared['timing_valid'].any()
+            assert shared['pulse_filter_reason'].eq('conflicting_counter').all()
+            assert shared['pulse_reference_id'].eq('').all()
+        else:
+            assert shared['timing_valid'].tolist() == [True, False]
+            assert shared['pulse_reference_id'].iloc[1] == shared['pulse_record_id'].iloc[0]
+            assert out.attrs['record_filter_counts']['duplicate_record'] == 1
+
+
+def test_shard_recovers_known_sunpulse_cases_and_exports_original_record_audit(tmp_path):
+    from moonbroom.mission_pipeline import _write_table
+    first, second = tmp_path / 'S9801004.B', tmp_path / 'S9801017.B'
+    first.write_bytes(bytes.fromhex('02306eb2a7000000' '023070fade000001' '023070d3d6000000'))
+    second.write_bytes(bytes.fromhex('027eea81c5000000' '027eeca2f4000000' '027eeca2f4000000'))
+    label, source = FIXTURES / 'M9906003_excerpt.LBL', FIXTURES / 'M9906003_excerpt.B'
+    args = ([str(label)], {str(label): (0, 128)}, source, 0, 128)
+    baseline, _ = process_shard(*args, [], {'clock_only': True}, {}, None)
+    tables, stats = process_shard(*args, [first, second], {'clock_only': True}, {}, None)
+    assert stats['payload_audit']['audit_pass']
+    assert stats['native_mag_rows'] == 2304
+    assert stats['sunpulse_filter_counts'] == {'selected': 4, 'no_pulse': 1, 'duplicate_record': 1}
+    pd.testing.assert_frame_equal(tables['mag_counts'], baseline['mag_counts'])
+    pd.testing.assert_frame_equal(tables['er_counts'], baseline['er_counts'])
+    audit = tables['context_sunpulse']
+    assert len(audit) == 6 and audit['record_index'].tolist() == [0, 1, 2, 0, 1, 2]
+    saved = tmp_path / 'context_sunpulse.csv.gz'
+    _write_table(audit, saved)
+    exported = pd.read_csv(saved)
+    assert exported['raw_record_hex'].tolist() == audit['raw_record_hex'].tolist()
+    assert exported['pulse_filter_reason'].tolist() == audit['pulse_filter_reason'].tolist()
+    assert exported['timing_valid'].tolist() == [True, False, True, True, True, False]
 
 
 def test_outages_use_ert_even_without_spacecraft_utc_and_keep_repaired_status(tmp_path):

@@ -115,6 +115,35 @@ measured versus estimated source flag. Pass the decoded `frames` table to
 align rollover and interpolate pulse UTC within its correlated interval.
 Pulse uncertainty is retained independently of source flag.
 
+SUNPULSE rows are preserved, including `raw_record_hex` (the original eight
+bytes), `pulse_record_id`, source file and record index. `pulse_valid` indicates
+a physically valid pulse before selection. `pulse_selected` and `timing_valid`
+indicate whether the observation is used for phase reconstruction.
+`pulse_filter_reason` identifies `no_pulse` (`0xFADE`), `duplicate_record`,
+`duplicate_pulse_time`, `conflicting_counter` and other validity exclusions.
+`pulse_reference_id` identifies the retained report for a duplicate.
+
+The [ground-software guide](https://pds-ppi.igpp.ucla.edu/archive1/LP_0002/DOCUMENT/SOFTGUID.PDF#page=71),
+printed pages 65-66, filters missing-pulse markers and redundant pulse times.
+The [Science Data Interface Specification](https://pds-ppi.igpp.ucla.edu/data/LP-L-ENG-6-SUNPULSE-V1.0/DOCUMENT/LVL0SIS.PDF#page=3),
+sections 2.2.2-2.2.2.1, defines the preceding-four-second window, `0xFADE`,
+and the 1/1800-second units for both pulse times and uncertainties.
+Applying those rules, a valid pulse sharing a counter with `0xFADE` is retained,
+and identical valid records at one counter are used once. Duplicate physical
+pulse times are compared after major-frame and rollover reconstruction;
+identical raw SSTIM counts in different major frames are not duplicates.
+Repeated reports of the same physical pulse retain the existing preference
+for a measured report over an estimated report.
+
+The documents do not specify precedence for differing valid observations at
+one counter. As a conservative policy, these remain `pulse_conflict=True`,
+with neither selected; phase interpolation cannot bridge their four-second
+collection window. Differing uncertainty or source metadata at the same
+counter also remain conflicts. All original values survive in the audit.
+Identical-record selection is deterministic by source path and record index.
+Backward counter ordering still raises, and `strict=True` still rejects odd
+counters. No pulse is invented or selected merely because it is the last row.
+
 ## Counts, layouts and calibration
 
 MAG outputs preserve unsigned excess-2048 codes in `bx/by/bz` and provide
