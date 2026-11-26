@@ -14,6 +14,7 @@ dependencies = ["numpy>=1.24", "pandas>=2.0", "pds4_tools>=1.3"]
 geometry = ["spiceypy>=6"]
 plots = ["matplotlib>=3.7"]
 test = ["pytest>=8"]
+pds = ["cdflib>=1.3.16"]
 
 [project.scripts]
 moonbroom-analysis = "moonbroom.analysis_cli:main"
