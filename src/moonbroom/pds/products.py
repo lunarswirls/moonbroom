@@ -396,14 +396,37 @@ ER_CELL_VARS = {"code": ("code", np.uint8, 255), "counts_lower": ("counts_lower"
                 "count_rate_valid": ("count_rate_valid", np.uint8, 0)}
 
 
+def _drop_ambiguous_sources(frame, stats, prefix):
+    """Drop timed cells whose source record carries more than one accumulation, and count them.
+
+    Records are keyed by source_accumulation_id (source file and record). Rarely
+    (19 of ~735k accumulations, all incomplete burst accumulations) the decoder
+    assigns two accumulations to the same source record: a 1-packet fragment plus
+    a second partial accumulation whose time can be out of sequence. Neither
+    can be placed reliably, so both are excluded.
+    """
+    if "accumulation_id" not in frame or frame.empty:
+        return frame
+    n = frame.groupby("source_accumulation_id")["accumulation_id"].nunique()
+    ambiguous = frame["source_accumulation_id"].isin(n.index[n > 1]).to_numpy()
+    if ambiguous.any():
+        stats[prefix + "_cells_ambiguous_source"] = stats.get(prefix + "_cells_ambiguous_source", 0) + int(ambiguous.sum())
+        stats[prefix + "_accumulations_ambiguous_source"] = (stats.get(prefix + "_accumulations_ambiguous_source", 0)
+                                                             + int(frame.loc[ambiguous, "accumulation_id"].nunique()))
+        frame = frame.loc[~ambiguous].reset_index(drop=True)
+    return frame
+
+
 def reduce_er3d(shard, banks, stats, timing):
-    e = _read(Path(shard) / "pseudo_er.csv.gz", ER_COMMON + ["geometric_factor_cm2_sr", "response_cohort"])
+    e = _read(Path(shard) / "pseudo_er.csv.gz",
+              ER_COMMON + ["geometric_factor_cm2_sr", "response_cohort", "accumulation_id"])
     if e is None or e.empty:
         return None
     e = e.loc[e["kind"].eq("3d")]
     if e.empty:
         return None
     e = _er_timed(e, stats, "er3d", timing)
+    e = _drop_ambiguous_sources(e, stats, "er3d")
     if e.empty:
         return None
     for column in ("calibration_valid", "count_rate_valid", "energy_valid"):
@@ -421,7 +444,14 @@ def reduce_er3d(shard, banks, stats, timing):
     energy_valid[per_energy["_rec"], per_energy["energy_step"]] = per_energy["energy_valid"]
     start, stop = C.utc_iso_to_tt2000(first["start_utc_iso"]), C.utc_iso_to_tt2000(first["stop_utc_iso"])
     epoch = start + (stop - start) // 2
-    cohort = e.groupby("_rec")["response_cohort"].first()
+    # response_cohort exists only when some accumulation of the shard lies inside a mission-model validity
+    # window (mission_calibration.apply_er_mission_response); without it no record has a response model
+    if "response_cohort" in e:
+        cohort = e.groupby("_rec")["response_cohort"].first()
+    else:
+        cohort = pd.Series(None, index=first.index, dtype=object)
+    stats["er3d_records_without_response"] = (stats.get("er3d_records_without_response", 0)
+                                              + int((~cohort.map(lambda c: isinstance(c, str))).sum()))
     response = np.full(len(first), -1, np.int16)
     for rec, (coh, mode, tv) in enumerate(zip(cohort, first["mode"], first["telemetry_version"])):
         if isinstance(coh, str):
@@ -442,10 +472,12 @@ def reduce_erpad(shard, banks, stats, timing):
     """
     p = _read(Path(shard) / "pseudo_er_pad.csv.gz",
               ER_COMMON + ["pad_theta_deg", "pad_theta_std_deg", "pad_direction_valid", "anode_response",
-                           "valid_from", "geometric_factor_cm2_sr", "pitch_map_version", "n_anodes"])
+                           "valid_from", "geometric_factor_cm2_sr", "pitch_map_version", "n_anodes",
+                           "accumulation_id"])
     if p is None or p.empty:
         return None
     p = _er_timed(p, stats, "erpad", timing)
+    p = _drop_ambiguous_sources(p, stats, "erpad")
     if p.empty:
         return None
     for column in ("calibration_valid", "count_rate_valid", "pad_direction_valid", "energy_valid"):
@@ -453,7 +485,10 @@ def reduce_erpad(shard, banks, stats, timing):
     key = p["source_accumulation_id"] + "|" + p["energy_step"].astype(str) + "|" + p["sample"].astype(str)
     p["_rec"] = pd.factorize(key)[0]
     first = p.groupby("_rec", sort=True).first()
-    per_record = ["start_utc_iso", "stop_utc_iso", "energy_ev", "pad_theta_deg", "pad_direction_valid", "anode_response"]
+    # the field-direction and normalization columns (pad_theta_deg, anode_response, valid_from, ...) exist only
+    # when some accumulation of the shard lies inside a PAD mission-model validity window; absent -> fill values
+    per_record = [c for c in ("start_utc_iso", "stop_utc_iso", "energy_ev", "pad_theta_deg", "pad_direction_valid",
+                              "anode_response") if c in p]
     if (p.groupby("_rec")[per_record].nunique() > 1).any().any():
         raise ValueError("PAD record cells disagree on time, energy or field direction")
     cells = _cells(p, ["angle_bin"], (16,),
@@ -461,7 +496,10 @@ def reduce_erpad(shard, banks, stats, timing):
     start, stop = C.utc_iso_to_tt2000(first["start_utc_iso"]), C.utc_iso_to_tt2000(first["stop_utc_iso"])
     epoch = start + (stop - start) // 2
     normalization = np.full(len(first), -1, np.int16)
-    vf = pd.to_datetime(first["valid_from"], utc=True, errors="coerce")
+    vf = pd.to_datetime(first["valid_from"] if "valid_from" in first else pd.Series(None, index=first.index),
+                        utc=True, errors="coerce")
+    stats["erpad_records_without_normalization"] = (stats.get("erpad_records_without_normalization", 0)
+                                                    + int(vf.isna().sum()))
     for rec, (when, tv) in enumerate(zip(vf, first["telemetry_version"])):
         if pd.notna(when):
             normalization[rec] = banks["pad_index"][(when, float(tv))]
@@ -536,11 +574,57 @@ def reduce_offsets(shard, shard_name, mag9, burst_reference, stats, *, margin_s=
                 shard=np.full(len(o), shard_name, dtype=object))
 
 
+def _header(path):
+    path = Path(path)
+    return None if not path.exists() else pd.read_csv(path, nrows=0).columns
+
+
+def _row_count(path, kind=None):
+    """Rows of a csv.gz table (optionally only rows of one ER ``kind``); 0 if the table is absent."""
+    head = _header(path)
+    if head is None or len(head) == 0:
+        return 0
+    if kind is None:
+        return len(pd.read_csv(path, usecols=[head[0]], low_memory=False))
+    if "kind" not in head:
+        return 0
+    return int(pd.read_csv(path, usecols=["kind"], low_memory=False)["kind"].eq(kind).sum())
+
+
+def count_untimed_shard(shard, stats):
+    """Row accounting for a clock-only shard, which has no UTC and therefore no released records.
+
+    The pipeline keeps shards outside trajectory-kernel coverage as clock-only
+    (no frame, sample or accumulation UTC columns). Every row is counted under
+    the same ``*_without_utc`` keys a timed shard uses for its untimed rows.
+    """
+    shard = Path(shard)
+    mag = _row_count(shard / "native_mag.csv.gz")
+    burst = _row_count(shard / "native_burst_mag.csv.gz")
+    er3d = _row_count(shard / "pseudo_er.csv.gz", kind="3d")
+    erpad = _row_count(shard / "pseudo_er_pad.csv.gz")
+    offsets = _row_count(shard / "local_offsets.csv.gz") + _row_count(shard / "burst_local_offsets.csv.gz")
+    for key, value in (("mag9_rows", mag), ("mag9_rows_without_utc", mag),
+                       ("burst_rows", burst), ("burst_rows_without_playback_utc", burst),
+                       ("er3d_cells", er3d), ("er3d_cells_without_utc", er3d),
+                       ("erpad_cells", erpad), ("erpad_cells_without_utc", erpad),
+                       ("offset_fits", offsets), ("offset_fits_not_applied_or_untimed", offsets)):
+        stats[key] = stats.get(key, 0) + value
+    return stats
+
+
 def reduce_shard(shard, banks, shard_name=None):
-    """All products of one shard, plus row accounting. Products are dicts of equal-length arrays."""
+    """All products of one shard, plus row accounting. Products are dicts of equal-length arrays.
+
+    A clock-only shard (frames without ``frame_utc_iso``) has no UTC to place
+    records in daily files: its rows are only counted, and no products are returned.
+    """
     shard = Path(shard)
     shard_name = shard_name or f"{shard.parent.name}/{shard.name}"
     stats = {}
+    frames_head = _header(shard / "frames.csv.gz")
+    if frames_head is not None and "frame_utc_iso" not in frames_head:
+        return {}, count_untimed_shard(shard, stats)
     timing = frame_timing(shard, stats)
     mag9 = reduce_mag9(shard, banks, stats, timing)
     burst = reduce_burst(shard, banks, stats, timing)
@@ -555,10 +639,19 @@ def reduce_shard(shard, banks, shard_name=None):
 
 
 IDENTITY = {"mag9": ["source_file", "record_index", "sample_index"],
+            "mag9raw": ["source_file", "record_index", "sample_index"],
             "burst": ["source_file", "record_index", "packet_slot", "sample_index"],
             "er3d": ["source_file", "record_index"],
             "erpad": ["source_file", "record_index", "energy_step", "sample"],
             "offsets": ["shard", "offset_window", "range", "mode", "burst_id"]}
+
+# products written from another product's stage-1 reduction (same records, fewer variables)
+REDUCED_FROM = {"mag9raw": "mag9"}
+
+
+def reduced_name(key):
+    """Name of the WORK_DIR/reduced/<name> folder that holds a product's stage-1 arrays."""
+    return REDUCED_FROM.get(key, key)
 
 
 def split_by_day(product):

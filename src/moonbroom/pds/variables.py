@@ -151,6 +151,37 @@ def mag9_variables(a):
     ]
 
 
+def mag9raw_variables(a):
+    """Uncalibrated 9 Hz MAG: the same samples as mag9_variables, counts and telemetry support only."""
+    xyz = ["x", "y", "z"]
+    return [
+        epoch_var(a["epoch"], "Collection time of each native 9 Hz MAG sample (TT2000); UTC from SPICE-reconstructed spacecraft clock"),
+        var("counts_signed", a["counts"], C.CDF_INT2,
+            "Original signed 9 Hz MAG ADC counts as telemetered (uncalibrated, no offsets removed)", units="counts",
+            depend=["component_xyz"], labels="counts_label", valid=(-32767, 32767), axis_names=["component"],
+            notes="Every native real-time sample with collection UTC, whether or not a pseudocalibration model applies. "
+                  "No flight gain tables are available, so no physical field is given here; the pseudocalibrated field "
+                  "for the same samples is in lp_pcal_mag-9hz (same Epoch and source identifiers)."),
+        var("range", a["range"], C.CDF_UINT1, "MAG range (gain state) of the sample", var_type="support_data", valid=(0, 7)),
+        var("spin_phase", a["spin_phase"], C.CDF_REAL4,
+            "Spin phase of spacecraft x from sunward, from measured/estimated sun pulses", units="deg",
+            var_type="support_data", valid=(0.0, 360.0)),
+        var("spin_period", a["spin_period"], C.CDF_REAL4, "Spin period used for the sample", units="s",
+            var_type="support_data", valid=(0.0, 60.0)),
+        var("clock_s", a["clock_s"], C.CDF_REAL8, "Spacecraft clock of the sample (unwrapped mission counter)",
+            units="s", var_type="support_data", valid=(0.0, 1e12)),
+        quality_var(a["quality"], MAG9_BITS, "sample"),
+        var("telemetry_version", a["telemetry_version"], C.CDF_UINT1, "MAG/ER telemetry format version of the frame",
+            var_type="support_data", valid=(1, 9)),
+        *source_vars(a),
+        var("source_sample_index", a["sample_index"], C.CDF_UINT1, "Sample number within the source record",
+            var_type="support_data", valid=(0, 254)),
+        var("component_xyz", np.arange(3, dtype=np.uint8), C.CDF_UINT1, "Vector component index (0=x, 1=y, 2=z)",
+            var_type="support_data", rec_vary=False, valid=(0, 2), axis_names=["component"]),
+        label_var("counts_label", [f"b{c} counts" for c in xyz], "count components"),
+    ]
+
+
 def burst_variables(a):
     xyz = ["x", "y", "z"]
     return [

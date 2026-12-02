@@ -18,8 +18,9 @@ from . import calibration_products as K
 # --------------------------------------------------------------------------
 
 COLLECTIONS = {
-    "data_mag_9hz": ("Data", "bundle_has_data_collection", "LP MAG pseudocalibrated native 9 Hz magnetic field"),
-    "data_mag_burst": ("Data", "bundle_has_data_collection", "LP MAG native 18 Hz burst counts (uncalibrated)"),
+    "data_mag_9hz_pcal": ("Data", "bundle_has_data_collection", "LP MAG pseudocalibrated native 9 Hz magnetic field"),
+    "data_mag_9hz_raw": ("Data", "bundle_has_data_collection", "LP MAG native 9 Hz counts (uncalibrated)"),
+    "data_mag_burst_raw": ("Data", "bundle_has_data_collection", "LP MAG native 18 Hz burst counts (uncalibrated)"),
     "data_er_3d": ("Data", "bundle_has_data_collection", "LP ER pseudocalibrated 3D electron flux"),
     "data_er_pad": ("Data", "bundle_has_data_collection", "LP ER approximate pseudocalibrated pitch-angle distributions"),
     "calibration": ("Calibration", "bundle_has_calibration_collection",
@@ -28,16 +29,30 @@ COLLECTIONS = {
     "context": ("Context", "bundle_has_context_collection", "Context products referenced by this bundle"),
 }
 
+
+def collection_dir(name):
+    """Bundle-relative directory of a collection: data collections go under data/ (data_mag_9hz_pcal ->
+    data/mag_9hz_pcal); the collection ID in the LIDs keeps the full name."""
+    return f"data/{name[len('data_'):]}" if name.startswith("data_") else name
+
 MAG, ER = "MAG>Magnetometer", "ER>Electron Reflectometer"
+PCAL, PP = "PCAL>Pseudocalibrated", "PP>Partially_Processed"    # ISTP Data_type of each product (default PCAL)
 PRODUCTS = {
-    "mag9": dict(collection="data_mag_9hz", source="lp_pcal_mag-9hz", descriptor=MAG, instruments=["mag"],
+    "mag9": dict(collection="data_mag_9hz_pcal", source="lp_pcal_mag-9hz", descriptor=MAG, instruments=["mag"],
                  build=V.mag9_variables, purpose="Science", level="Calibrated", itype="Magnetic Fields (space)",
                  resolution="0.111 s (native 9 Hz real-time samples, not resampled)",
                  title="Lunar Prospector MAG Pseudocalibrated 9 Hz Magnetic Field {date}",
                  summary="Every native real-time MAG sample with collection UTC: original counts, applied local spin "
                          "offsets and, where an accepted empirical model applies, the field in SC and despun SCD frames."),
-    "burst": dict(collection="data_mag_burst", source="lp_pcal_mag-burst", descriptor=MAG, instruments=["mag"],
-                  build=V.burst_variables, purpose="Science", level="Partially Processed",
+    "mag9raw": dict(collection="data_mag_9hz_raw", source="lp_raw_mag-9hz", descriptor=MAG, instruments=["mag"],
+                    build=V.mag9raw_variables, purpose="Science", level="Partially Processed", data_type=PP,
+                    itype="Magnetic Fields (space)", resolution="0.111 s (native 9 Hz real-time samples, not resampled)",
+                    title="Lunar Prospector MAG 9 Hz Counts {date}",
+                    summary="Every native real-time MAG sample with collection UTC as uncalibrated signed ADC counts, "
+                            "with range, spin phase and quality flags. The same samples as lp_pcal_mag-9hz, which adds "
+                            "the pseudocalibrated field where an accepted empirical model applies."),
+    "burst": dict(collection="data_mag_burst_raw", source="lp_raw_mag-burst", descriptor=MAG, instruments=["mag"],
+                  build=V.burst_variables, purpose="Science", level="Partially Processed", data_type=PP,
                   itype="Magnetic Fields (space)", resolution="0.056 s (native 18 Hz burst samples)",
                   title="Lunar Prospector MAG 18 Hz Burst Counts {date}",
                   summary="Native 18 Hz burst MAG counts, uncalibrated because no burst model passed independent "
@@ -87,14 +102,14 @@ def label_meta(settings):
                 keywords=settings.get("keywords", []))
 
 
-def global_attrs(settings, *, source, descriptor, itype, title, file_id, resolution, text, day=None):
+def global_attrs(settings, *, source, descriptor, itype, title, file_id, resolution, text, day=None, data_type=PCAL):
     data_version = settings["data_version"]
     attrs = {
         "Project": "LP>Lunar Prospector",
         "Discipline": "Planetary Physics>Particles and Fields",
         "Source_name": "LP>Lunar Prospector",
         "Mission_group": "Lunar Prospector",
-        "Data_type": "PCAL>Pseudocalibrated",
+        "Data_type": data_type,
         "Descriptor": descriptor,
         "Instrument_type": itype,
         "Data_version": data_version,
@@ -132,7 +147,7 @@ def write_day_product(bundle, key, day, arrays, settings):
     spec = PRODUCTS[key]
     stem = file_stem(key, day, settings)
     sub = "offsets/" if key == "offsets" else ""
-    directory = Path(bundle) / spec["collection"] / f"{sub}{day[:4]}"
+    directory = Path(bundle) / collection_dir(spec["collection"]) / f"{sub}{day[:4]}"
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{stem}.cdf"
     for stale in (path, path.with_suffix(".xml")):
@@ -141,7 +156,7 @@ def write_day_product(bundle, key, day, arrays, settings):
     title = spec["title"].format(date=day_iso(day))
     gattrs = global_attrs(settings, source=spec["source"], descriptor=spec["descriptor"], itype=spec["itype"],
                           title=title, file_id=stem, resolution=spec["resolution"],
-                          text=[spec["summary"], settings["caveat"]], day=day)
+                          text=[spec["summary"], settings["caveat"]], day=day, data_type=spec.get("data_type", PCAL))
     layout = C.write_cdf(path, gattrs, variables)
     fill = C.FILL[C.CDF_TIME_TT2000]
     starts = [a for a in (arrays.get("epoch_start"), arrays["epoch"]) if a is not None]
@@ -223,7 +238,7 @@ def write_collections(bundle, settings, members, start, stop):
     """``members`` maps collection -> list of lidvids (primary)."""
     results = []
     for name, (ctype, rtype, description) in COLLECTIONS.items():
-        directory = Path(bundle) / name
+        directory = Path(bundle) / collection_dir(name)
         directory.mkdir(parents=True, exist_ok=True)
         if name == "context":
             listed = [("S", f"{lid_}::{vid}") for lid_, vid in L.CONTEXT_LIDVIDS.items()]

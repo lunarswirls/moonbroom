@@ -28,6 +28,12 @@ summaries = {p.stem: json.loads(p.read_text()) for p in (WORK_DIR / "days").glob
 missing = sorted(set(reduced_days) - set(summaries))
 if missing and not ALLOW_INCOMPLETE:
     raise SystemExit(f"{len(missing)} days have no stage-2 summary, e.g. {missing[:5]}")
+# every product whose stage-1 folder has the day must be in that day's summary (catches a product added later)
+lacking = sorted((day, key) for day, s in summaries.items() for key in P.IDENTITY
+                 if (WORK_DIR / "reduced" / P.reduced_name(key) / day).is_dir()
+                 and key not in {item["product"] for item in s["products"]})
+if lacking and not ALLOW_INCOMPLETE:
+    raise SystemExit(f"{len(lacking)} day products missing from stage 2, e.g. {lacking[:5]}; resubmit stage 2")
 
 # --- calibration banks ----------------------------------------------------------
 model_ids = {}
@@ -67,10 +73,11 @@ failures = [(shard, error or statuses.get(shard, {}).get("error", "see processin
 # --- example variable definitions for the SIS (smallest day of each product) -----------
 examples = {}
 for key in P.IDENTITY:
-    days = sorted((WORK_DIR / "reduced" / key).glob("*"), key=lambda d: sum(f.stat().st_size for f in d.glob("*.pkl")))
+    source = P.reduced_name(key)
+    days = sorted((WORK_DIR / "reduced" / source).glob("*"), key=lambda d: sum(f.stat().st_size for f in d.glob("*.pkl")))
     if days:
         pieces = [pickle.loads(f.read_bytes()) for f in sorted(days[0].glob("*.pkl"))]
-        examples[key] = R.PRODUCTS[key]["build"](P.sort_and_dedup(P.concat(pieces), P.IDENTITY[key], {}, key))
+        examples[key] = R.PRODUCTS[key]["build"](P.sort_and_dedup(P.concat(pieces), P.IDENTITY[source], {}, source))
 calibration_vars = {item["product"]: dict(title=R.CALIBRATION[item["product"]][0], variables=item["variables"])
                     for item in calibration}
 
@@ -93,7 +100,7 @@ members["document"].append(f"{sis_lid}::{config['product_vid']}")
 collections = R.write_collections(BUNDLE_DIR, config, members, start, stop)
 readme = (f"{config['bundle_title']}\n\n{config['bundle_description']}\n\n{config['caveat']}\n\n"
           "Start with document/lp_pcal_sis.txt. Collections:\n"
-          + "".join(f"  {name}/  {desc}\n" for name, (_, _, desc) in R.COLLECTIONS.items())
+          + "".join(f"  {R.collection_dir(name)}/  {desc}\n" for name, (_, _, desc) in R.COLLECTIONS.items())
           + f"\nBundle {config['bundle_lid']}::{config['bundle_vid']}, generated {R.utc_now()}.\n")
 R.write_bundle(BUNDLE_DIR, config, collections, start, stop, readme)
 
