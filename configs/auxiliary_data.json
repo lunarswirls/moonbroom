@@ -36,6 +36,12 @@
       "url": "https://naif.jpl.nasa.gov/pub/naif/LPM/kernels/spk/lp_ask_990401-990730.bsp",
       "sha256": "3fb6c62f1b4248491515c8e9d55a6dd0452368080f389c51d8d01e64772246f9",
       "bytes": 101837824
+    },
+    {
+      "path": "../spice_kernels/pck00011.tpc",
+      "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/pck00011.tpc",
+      "sha256": "3dff7b1dbeceaa01f25467767d3fa25816051c85d162d1edf04acb310ee28bb1",
+      "bytes": 131226
     }
   ]
 }

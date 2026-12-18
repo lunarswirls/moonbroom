@@ -69,6 +69,27 @@ def sis_text(settings, catalogue, examples, calibration, accounting, failures, c
         "lp-mag-calibrated (DOI 10.17189/464x-ns37; collection data-lunarcrds 10.17189/aa6m-k379) and "
         "lp-er-calibrated (DOI 10.17189/am8w-aa39; collection data-3deleflux 10.17189/ze5j-k897). They are "
         "empirical calibration-transfer models, not the missing flight calibration tables."))
+    out.append("")
+    out.append(_wrap(
+        "Reference-archive timing defect, 1999-01-30 (caught in validation, manually corrected). Mission-wide "
+        "validation of the 9 Hz MAG products against the five-second lunar-coordinate product (lp-mag-calibrated, "
+        "data-lunarcrds) found that MA990130.TAB is mistimed after the 24-bit telemetry frame-counter rollover at "
+        "1999-01-30T12:08 UTC: rows from 12:06:57.5 to the end of the file are time-tagged 128.4 s early (fitted "
+        "128.375 s). The offset was found by a lag scan against the 9 Hz field, which restores five-second "
+        "agreement to a median of 0.008 nT, and was confirmed independently by the archive's own sun/eclipse flag "
+        "(ISUN): its lunar-shadow transitions lead SPICE geometry by 122-134 s after the rollover and agree within "
+        "19 s before it. Archive rows that the shift moves past midnight agree with MA990131.TAB, which is "
+        "correctly timed. The products in this bundle are not affected: their UTC is derived from per-frame "
+        "Earth-receive times, which are continuous across the rollover, and their sun-pulse loss at shadow entry "
+        "and exit keeps the same relation to the geometry before and after it. No coefficient bank was trained or "
+        "validated on 1999-01-30. For the validation the archive file was corrected manually: Time and Decimal "
+        "Day of the shifted rows +128.4 s; spacecraft positions re-evaluated at the corrected time (interpolated "
+        "from the archive's own position table, or SPICE plus the local archive-minus-SPICE offset across gaps "
+        "longer than 10 s); field components, B_RMS and ISUN unchanged; the window straddling the jump "
+        "(12:06:57.5) and 26 rows duplicating MA990131.TAB removed. The corrected file is included in the "
+        "calibration collection as calibration/reference/lp_pcal_mag-5s-ref-corrected_19990130_v01.tab, in the "
+        "original table layout, with a label referencing the original product; users of the five-second archive "
+        "for this date should use it in place of MA990130.TAB."))
     out.append(_section("3. Bundle structure"))
     for name, lidvids in members.items():
         out.append(f"  {name:16s} {len(lidvids):6d} products")

@@ -13,7 +13,7 @@ import pickle
 
 import numpy as np
 
-from release_settings import WORK_DIR, BUNDLE_DIR, CALIBRATION_DIR, RUN_DIR, P, R, settings
+from release_settings import WORK_DIR, BUNDLE_DIR, CALIBRATION_DIR, REFERENCE_DIR, RUN_DIR, P, R, settings
 from moonbroom.pds import cdf as C, labels as L, sis
 
 ALLOW_INCOMPLETE = False   # True only for a test bundle built from a subset of days
@@ -43,11 +43,12 @@ for volume in volumes:
             raise ValueError("MAG model hash maps to two bank rows across volumes")
 banks = P.load_banks(CALIBRATION_DIR)
 calibration = R.write_calibration_banks(BUNDLE_DIR, config, banks, CALIBRATION_DIR, model_ids)
+references = R.write_reference_corrections(BUNDLE_DIR, config, REFERENCE_DIR)   # needs correct_reference.py
 
 # --- collection members ------------------------------------------------------------
 members = {name: [] for name in R.COLLECTIONS if name != "context"}
 products = [item for s in summaries.values() for item in s["products"]]
-for item in products + calibration:
+for item in products + calibration + references:
     members[item["collection"]].append(item["lidvid"])
 start = min(item["start"] for item in products + calibration)
 stop = max(item["stop"] for item in products + calibration)
@@ -117,6 +118,9 @@ listed = {item["file"] for item in products + calibration}
 on_disk = {str(p.relative_to(BUNDLE_DIR)) for p in BUNDLE_DIR.rglob("*.cdf")}
 problems += [f"unlisted file {f}" for f in sorted(on_disk - listed)]
 problems += [f"missing file {f}" for f in sorted(listed - on_disk)]
+for item in references:
+    path = BUNDLE_DIR / item["file"]
+    problems += [f"{p}: missing" for p in (path, path.with_suffix(".xml")) if not p.exists()]
 R.write_json(WORK_DIR / "bundle_report.json", dict(
     generated=R.utc_now(), start=C.tt2000_to_iso(start)[0], stop=C.tt2000_to_iso(stop)[0],
     members={k: len(v) for k, v in members.items()}, accounting=accounting, problems=problems,

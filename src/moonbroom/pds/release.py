@@ -24,7 +24,8 @@ COLLECTIONS = {
     "data_er_3d": ("Data", "bundle_has_data_collection", "LP ER pseudocalibrated 3D electron flux"),
     "data_er_pad": ("Data", "bundle_has_data_collection", "LP ER approximate pseudocalibrated pitch-angle distributions"),
     "calibration": ("Calibration", "bundle_has_calibration_collection",
-                    "LP MAG/ER pseudocalibration coefficient banks and applied MAG spin-offset fits"),
+                    "LP MAG/ER pseudocalibration coefficient banks, applied MAG spin-offset fits and "
+                    "time-corrected validation reference"),
     "document": ("Document", "bundle_has_document_collection", "LP MAG/ER pseudocalibration documentation"),
     "context": ("Context", "bundle_has_context_collection", "Context products referenced by this bundle"),
 }
@@ -231,6 +232,70 @@ def write_calibration_banks(bundle, settings, banks, calibration_dir, model_ids)
         out.append(dict(product=name, lidvid=f"{product_lid}::{settings['product_vid']}", collection="calibration",
                         file=str(path.relative_to(bundle)), records=None, start=int(epochs.min()),
                         stop=int(epochs.max()), variables=variables))
+    return out
+
+
+REFERENCE_CORRECTIONS = {
+    # stem: (report written by scripts/pds_release/correct_reference.py, source label, title)
+    "lp_pcal_mag-5s-ref-corrected_19990130": (
+        "MA990130_corrected.json", "MA990130.xml",
+        "Lunar Prospector MAG Five-Second SSE/SEL Data for 1999-01-30, Time-Corrected Reference"),
+}
+
+
+def write_reference_corrections(bundle, settings, reference_dir):
+    """Copy manually corrected PDS reference tables into calibration/reference/ with PDS4 labels.
+
+    The table layout is the source product's own Table_Character (record count updated); the label points to
+    the source product and to the SIS, which documents the correction.
+    """
+    import re
+    import shutil
+    reference_dir = Path(reference_dir)
+    directory = Path(bundle) / "calibration" / "reference"
+    directory.mkdir(parents=True, exist_ok=True)
+    out = []
+    for stem, (report_name, source_label, title) in REFERENCE_CORRECTIONS.items():
+        report = json.loads((reference_dir / report_name).read_text())
+        table_in = reference_dir / report_name.replace(".json", ".TAB")
+        if hashlib.sha256(table_in.read_bytes()).hexdigest() != report["sha256"]:
+            raise ValueError(f"{table_in} does not match its correction report")
+        path = directory / f"{stem}_v{settings['data_version']}.tab"
+        shutil.copyfile(table_in, path)
+        source = (reference_dir / "source" / source_label).read_text()
+        table = re.search(r"<Table_Character>.*?</Table_Character>", source, re.S).group(0)
+        table, n = re.subn(r"<records>\d+</records>", f"<records>{report['rows_out']}</records>", table)
+        if n != 1 or re.search(r"</?\w+:", table):   # only default-namespace (pds) elements can be copied
+            raise ValueError("unexpected Table_Character in the source label")
+        product_lid = lid(settings, "calibration", stem)
+        meta = dict(label_meta(settings), modification_description=(
+            f"Time-corrected copy of {report['source_lidvid']}: rows after the 1999-01-30T12:08 UTC telemetry "
+            f"frame-counter rollover shifted by +{report['shift_s']} s, positions re-evaluated at the corrected "
+            "time, the straddling row and rows duplicating the next day removed. Caught in validation of this "
+            "bundle and corrected manually; see the SIS, section 2."))
+        description = ("PDS five-second lunar-coordinate MAG reference for 1999-01-30 with the archive time-tag "
+                       "defect corrected; used to validate the 9 Hz pseudocalibrated products.")
+        refs = L._ref(lid(settings, "document", "lp_pcal_sis"), "data_to_document", indent="    ",
+                      comment="Software interface specification; section 2 documents this correction")
+        refs += ["    <Source_Product_Internal>",
+                 f"      <lidvid_reference>{L.x(report['source_lidvid'])}</lidvid_reference>",
+                 "      <reference_type>data_to_calibrated_source_product</reference_type>",
+                 f"      <comment>{L.x('Original PDS PPI product (' + report['source_url'] + ')')}</comment>",
+                 "    </Source_Product_Internal>"]
+        xml = [L._head("Product_Observational"),
+               L.identification(product_lid, settings["product_vid"], title, "Product_Observational", meta),
+               L.context_block("Observation_Area", ["mag"], "data", start=report["start"], stop=report["stop"],
+                               summary=("Calibration", "Calibrated", description)),
+               "  <Reference_List>\n" + "\n".join(refs) + "\n  </Reference_List>\n",
+               "\n".join(["  <File_Area_Observational>", "    <File>",
+                          f"      <file_name>{L.x(path.name)}</file_name>",
+                          f"      <creation_date_time>{L.now_iso()}</creation_date_time>",
+                          f'      <file_size unit="byte">{path.stat().st_size}</file_size>',
+                          f"      <md5_checksum>{L.md5(path)}</md5_checksum>", "    </File>",
+                          "    " + table, "  </File_Area_Observational>", "</Product_Observational>"]) + "\n"]
+        path.with_suffix(".xml").write_text("".join(xml))
+        out.append(dict(product=stem, lidvid=f"{product_lid}::{settings['product_vid']}", collection="calibration",
+                        file=str(path.relative_to(bundle))))
     return out
 
 

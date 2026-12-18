@@ -18,6 +18,7 @@ RUN_DIR = REPO / "output" / "kebne_lp" / "mission_processed_sunpulse"
 CALIBRATION_DIR = REPO / "calibration"
 WORK_DIR = REPO / "output" / "pds_release_work"
 BUNDLE_DIR = REPO / "output" / "pds_bundle" / "lp_mager_pseudocal"
+REFERENCE_DIR = WORK_DIR / "reference"   # written by correct_reference.py, copied into calibration/reference/
 
 # --- identifiers --------------------------------------------------------------
 BUNDLE_LID = "urn:nasa:pds:lp_mager_pseudocal"   # CONFIRM: placeholder until PPI assigns the bundle LID
