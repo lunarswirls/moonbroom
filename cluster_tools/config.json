@@ -1,0 +1,10 @@
+{
+  "archive_directory": "/proj/nobackup/amitis/dany/moon/LP_mager/moonbroom/data/pds_level0",
+  "work_directory": "/proj/nobackup/amitis/dany/moon/LP_mager/moonbroom/output/kebne_lp",
+  "kernel_directory": "/proj/nobackup/amitis/dany/moon/LP_mager/moonbroom/spice_kernels",
+  "omni_cache_directory": "/proj/nobackup/amitis/dany/moon/LP_mager/moonbroom/data/omni_hro_1min",
+  "pseudocalibration_config": "../configs/pseudocalibrate_mission.json",
+  "magnetopause_config": "../configs/survey_mission.json",
+  "omni_config": "../configs/omni_mission.json",
+  "auxiliary_manifest": "../configs/auxiliary_data.json"
+}
