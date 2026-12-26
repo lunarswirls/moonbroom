@@ -1,4 +1,5 @@
 """Direct five-second MAG comparison for the event and November validation dates."""
+from recovery_paths import PROFILE_REFERENCE
 import sys
 import cdflib
 import matplotlib.pyplot as plt
@@ -10,7 +11,7 @@ from plot_mag_trends import DATA, COLORS, MOONBROOM, RESULTS, save
 sys.path.insert(0, str(MOONBROOM / "src"))
 from moonbroom.archive_calibration import mag_sse_reference_to_scd
 
-PDS = DATA.parents[1] / "lpmag_l1b_5s_avg/raw"
+PDS = PROFILE_REFERENCE
 ATT = MOONBROOM / "data/pds_level0/archive/lp_0019/geometry/attitude.tab"
 KERNELS = [MOONBROOM / "spice_kernels" / f for f in ("naif0012.tls", "de440s.bsp")]
 

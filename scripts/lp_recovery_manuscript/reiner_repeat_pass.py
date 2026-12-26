@@ -3,12 +3,13 @@ import cdflib
 import numpy as np
 import pandas as pd
 from scipy.signal import find_peaks, peak_widths
-from plot_mag_trends import DATA, RESULTS, save, plt
+from plot_mag_trends import plt
+from recovery_paths import DATA, RESULTS, FIGURES, PROFILE_REFERENCE as REF
 
 OUT = RESULTS
+GRID = np.arange(-65,65.01,.25)
 R = 1737.4
 LAT, LON = 7.5, -59.
-REF = DATA.parents[1] / "lpmag_l1b_5s_avg/raw"
 
 
 def geometry():
@@ -87,6 +88,42 @@ def measure(x,y,anchor=None):
     return grid[peaks[i]],width
 
 
+def gradient(x, y):
+    """Absolute centered difference of field magnitude over 10 km, in nT/km."""
+    return abs(np.interp(GRID+5,x,y)-np.interp(GRID-5,x,y))/10
+
+
+def plot_pass(axes, utc, lon, alt, x, y, u, v, g, h, field_limit=70):
+    left, right = axes
+    hemisphere = "W" if lon < 0 else "E"
+    left.set_title(f"{utc:%d %b %Y %H:%M} UTC, {abs(lon):.1f}° {hemisphere}, {alt:.0f} km altitude",
+                   loc="left", fontsize=9)
+    left.plot(x,y,color="#1b638e",lw=.9,label="9 Hz")
+    left.plot(u,v,"o-",color="#be5429",lw=1.35,ms=3,label="5 s vector mean")
+    left.set_ylabel("|B| (nT)")
+    left.set_xlim(-field_limit,field_limit)
+    right.plot(GRID,g,color="#1b638e",lw=1)
+    right.plot(GRID,h,color="#be5429",lw=1.4)
+    reduction = 100*(1-h.max()/g.max())
+    right.set_title(f"Peak gradient  {g.max():.3f} to {h.max():.3f} nT/km  ({reduction:.1f}% lower)",
+                    loc="left", fontsize=9)
+    right.set_xlim(-70,70)
+    right.set_ylim(bottom=0)
+    right.set_ylabel("Gradient (nT/km)")
+    for ax in axes:
+        ax.axvline(0,color=".55",lw=.8,ls=":")
+        ax.grid(axis="y",color=".91",lw=.5)
+
+
+def finish_profiles(fig, axes):
+    for column in axes.T:
+        fig.align_ylabels(column)
+        column[-1].set_xlabel("Along-track distance (km)")
+    fig.legend(*axes[0,0].get_legend_handles_labels(), loc="lower center",
+               bbox_to_anchor=(.5,.004), ncol=2, frameon=True, fancybox=True,
+               fontsize=10, framealpha=1, edgecolor=".72")
+
+
 def run():
     rows=[]
     profiles=[]
@@ -97,13 +134,10 @@ def run():
         if p is None:
             continue
         x,y,phase,u,v,spacing,vectors=p
-        grid=np.arange(-65,65.1,.25)
-        def grad(a,b):
-            return abs(np.interp(grid+5,a,b)-np.interp(grid-5,a,b))/10
-        g,h=grad(x,y),grad(u,v)
+        g,h=gradient(x,y),gradient(u,v)
         pos,width5=measure(u,v)
         pos9,width9=measure(x,y,pos)
-        row.update(accepted=True,spacing_km=spacing,gradient9=g.max(),gradient5=h.max(),gradient_location_km=grid[g.argmax()],
+        row.update(accepted=True,spacing_km=spacing,gradient9=g.max(),gradient5=h.max(),gradient_location_km=GRID[g.argmax()],
                    peak9_km=pos9,peak5_km=pos,width9_km=width9,width5_km=width5,
                    peak_phase_deg=phase[np.argmin(abs(x-pos9))] if np.isfinite(pos9) else np.nan)
         # Shift the grouping origin through a five-second bin using the same good samples.
@@ -114,26 +148,25 @@ def run():
             # Reconstructing shifted vector averages requires retaining the original vectors.
             shifted_x=x[offset:offset+n].reshape(-1,45).mean(axis=1)
             shifted_b=np.linalg.norm(vectors[offset:offset+n].reshape(-1,45,3).mean(axis=1),axis=1)
-            slopes.append(grad(shifted_x,shifted_b).max())
+            slopes.append(gradient(shifted_x,shifted_b).max())
         row["shifted_gradient_min"]=min(slopes)
         row["shifted_gradient_max"]=max(slopes)
-        row["gradient_phase_deg"]=phase[np.argmin(abs(x-grid[g.argmax()]))]
-        profiles.append((row,p))
+        row["gradient_phase_deg"]=phase[np.argmin(abs(x-GRID[g.argmax()]))]
+        profiles.append((row,p,g,h))
     df=pd.DataFrame(rows)
     df.to_csv(OUT/"reiner_repeat_pass.csv",index=False)
     print(df.to_string(index=False),flush=True)
     if not profiles:
         return
-    fig,axes=plt.subplots(len(profiles),1,figsize=(7,1.35*len(profiles)+.8),sharex=True,squeeze=False,layout="constrained")
-    for ax,(row,(x,y,_,u,v,_,_)) in zip(axes[:,0],profiles):
-        ax.plot(x,y,color="#1b638e",lw=.8,label="9 Hz")
-        ax.plot(u,v,"o-",color="#be5429",ms=2.5,lw=.8,label="5 s")
-        ax.axvline(0,color=".6",ls=":",lw=.7)
-        ax.set_title(f"{row['utc']:%d %b %Y %H:%M} UTC, {abs(row['lon']):.1f}° W, {row['alt_km']:.0f} km altitude",fontsize=9)
-        ax.set_ylabel("|B| (nT)")
-    axes[0,0].legend(ncol=2,fontsize=8)
-    axes[-1,0].set_xlabel("Along-track distance north of 7.5° N (km)")
-    save(fig,"reiner_repeat_pass")
+    height = 1.84*len(profiles)+.95
+    fig,axes = plt.subplots(len(profiles),2,figsize=(10,height),sharex="col",squeeze=False)
+    fig.subplots_adjust(left=.085,right=.98,top=1-.32/height,bottom=.97/height,hspace=.46,wspace=.22)
+    for pair,(row,(x,y,_,u,v,_,_),g,h) in zip(axes,profiles):
+        plot_pass(pair,row["utc"],row["lon"],row["alt_km"],x,y,u,v,g,h,field_limit=105)
+    finish_profiles(fig,axes)
+    for ext in ("pdf","png"):
+        fig.savefig(FIGURES/f"reiner_repeat_pass.{ext}",dpi=300)
+    plt.close(fig)
 
 
 if __name__=="__main__":

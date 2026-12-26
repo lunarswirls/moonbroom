@@ -1,4 +1,5 @@
 """LP survey. Run from the repository with the amitis-tools Python environment."""
+from recovery_paths import PROFILE_REFERENCE
 import sys
 import cdflib
 import numpy as np
@@ -21,7 +22,7 @@ def survey():
     tables = []
     for path in sorted((DATA/"mag_9hz_pcal").glob("*/lp*.cdf")):
         day = pd.Timestamp(path.stem.split("_")[-2])
-        tab = DATA.parents[1]/"lpmag_l1b_5s_avg/raw"/day.strftime("ma%y%m%d.tab")
+        tab = PROFILE_REFERENCE/day.strftime("ma%y%m%d.tab")
         if not tab.exists():
             continue
         ref = pd.read_csv(tab,sep=r"\s+",header=None,usecols=[0,12,13,14])

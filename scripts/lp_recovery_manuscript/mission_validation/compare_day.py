@@ -1,6 +1,6 @@
 """Mission-wide five-second comparison of released 9 Hz pseudocalibrated MAG with the PDS archive.
 
-Generalizes LPMAG-Data-Recovery/figures/compare_mag_archive.py (identical window criteria) to every
+Generalizes compare_mag_archive.py (identical window criteria) to every
 released day. Writes one per-window CSV per day plus a per-day denominator table.
 Run as a SLURM array; task i handles days i, i+N, ... (N = SLURM_ARRAY_TASK_COUNT).
 """
@@ -11,7 +11,10 @@ import cdflib
 import numpy as np
 import pandas as pd
 
-from paths import MB, PDS, WINDOWS as OUT, reference_file
+if __package__:
+    from .paths import MB, PDS, WINDOWS as OUT, reference_file
+else:
+    from paths import MB, PDS, WINDOWS as OUT, reference_file
 
 sys.path.insert(0, str(MB / "src"))
 from moonbroom.archive_calibration import mag_sse_reference_to_scd  # noqa: E402

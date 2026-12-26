@@ -1,4 +1,5 @@
 """Independent wake coverage check using calibrated archived five-second means."""
+from recovery_paths import PROFILE_REFERENCE
 import numpy as np
 import pandas as pd
 from study_variability import CACHE, DATA, OUT, R
@@ -6,7 +7,7 @@ from study_variability import CACHE, DATA, OUT, R
 native = pd.read_csv(CACHE,parse_dates=["utc"])
 cycles = native.groupby("cycle").utc.min().to_numpy(dtype="datetime64[ns]")
 rows = []
-for path in sorted((DATA.parents[1]/"lpmag_l1b_5s_avg/raw").glob("ma*.tab")):
+for path in sorted(PROFILE_REFERENCE.glob("ma*.tab")):
     d = pd.read_csv(path,sep=r"\s+",header=None,usecols=[0,5,6,7,12,13,14])
     t = pd.to_datetime(d[0],format="mixed",errors="coerce")
     d = d[(t.dt.minute%10==0)&(d[[5,6,7]].abs()<999.999).all(axis=1)&(d[[12,13,14]].abs()<4000).all(axis=1)].copy()

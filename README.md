@@ -243,7 +243,11 @@ geometry and plotting dependencies as well as pytest.
 - [LP MAG lunar-coordinate format and processing](https://pds-ppi.igpp.ucla.edu/data/lp-mag-calibrated/document/data-lunarcrds-desc.txt)
 - [LP Level-0 archive and instrument format documentation](https://pds-ppi.igpp.ucla.edu/volume/LP_0010/AAREADME.HTM)
 - [PDS4 Python Tools API](https://pdssbn.astro.umd.edu/tools/pds4_tools_docs/current/api_quick_start.html)
-# Manuscript analyses and full-mission recovery
+
+## Manuscript analyses and full-mission recovery
+
+The [LP MAG recovery manuscript guide](scripts/lp_recovery_manuscript/README.md)
+lists the analysis scripts, figure generators, required inputs and output paths.
 
 See [the full-mission guide](docs/full_mission.md) for the manuscript analysis
 map, a resumable downloader for all 19 PDS Level-0 volumes, original MAG/ER

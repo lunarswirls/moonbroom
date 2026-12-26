@@ -1,8 +1,7 @@
 """Generate manuscript figures from the T9 LP MAG/ER bundle.
 
-Shared locations for the LP recovery manuscript scripts: final figures are written to the manuscript
-repository (FIGURES), raw tables and caches to a parallel folder on T9 (RESULTS)."""
-from pathlib import Path
+See recovery_paths.py for the bundle, manuscript and auxiliary output locations."""
+from recovery_paths import DATA, FIGURES, MOONBROOM, RESULTS
 from xml.etree import ElementTree as ET
 
 import cdflib
@@ -13,10 +12,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-DATA = Path("/Volumes/T9/moon/lp_mager_pseudocal/data")
-MOONBROOM = Path(__file__).resolve().parents[2]
-FIGURES = Path.home() / "Documents/code/LPMAG-Data-Recovery/figures"   # final figures only
-RESULTS = Path("/Volumes/T9/moon/LPMAG-Data-Recovery_outputs")         # raw outputs
 OUT = FIGURES
 COLORS = ["#146293", "#be5429", "#397858"]
 plt.rcParams.update({"font.size": 9, "pdf.fonttype": 42, "axes.spines.top": False,
