@@ -1,4 +1,8 @@
-# LP MAG/ER processing on Kebne
+# LP MAG/ER processing with Slurm
+
+**Access to Kebnekaise is restricted.** Before running the Slurm scripts, set
+up SSH access to your own Slurm cluster and adapt the paths, Python environment,
+and Slurm account in `cluster_tools/` to match your cluster.
 
 This directory starts with the files downloaded by the first local pipeline.
 The cluster jobs decode and pseudo-calibrate those original LP files, then run
@@ -10,25 +14,24 @@ simulation data are needed.
 
 ## 1. Transfer the checkout and complete downloaded archive
 
-Update the Moonbroom checkout on Kebne, including the current SUNPULSE fixes,
-the `cluster_tools/` directory and the included `calibration/` banks. The
-following upload commands are run **on your Mac**. Replace `YOUR_KEBNE_HOST`
-with your usual SSH destination. The remote Moonbroom checkout is
-`/proj/nobackup/amitis/dany/moon/LP_mager/moonbroom/`:
+Update the Moonbroom checkout on your cluster, including the current SUNPULSE
+fixes, the `cluster_tools/` directory and the included `calibration/` banks.
+Run these commands **from your local checkout root** after replacing the SSH
+destination and remote checkout path with your own values.
 
 ```bash
-KEBNE_HOST=YOUR_KEBNE_HOST
-KEBNE_REPO=/proj/nobackup/amitis/dany/moon/LP_mager/moonbroom
+CLUSTER_HOST=YOUR_USERNAME@YOUR_CLUSTER_HOST
+CLUSTER_REPO=/path/to/cluster/moonbroom
 
-ssh "$KEBNE_HOST" "mkdir -p '$KEBNE_REPO/data/pds_level0' '$KEBNE_REPO/spice_kernels'"
-
-rsync -av --partial --progress \
-  /Users/danywaller/code/moonbroom/data/pds_level0/ \
-  "$KEBNE_HOST:$KEBNE_REPO/data/pds_level0/"
+ssh "$CLUSTER_HOST" "mkdir -p '$CLUSTER_REPO/data/pds_level0' '$CLUSTER_REPO/spice_kernels'"
 
 rsync -av --partial --progress \
-  /Users/danywaller/code/moonbroom/spice_kernels/ \
-  "$KEBNE_HOST:$KEBNE_REPO/spice_kernels/"
+  ./data/pds_level0/ \
+  "$CLUSTER_HOST:$CLUSTER_REPO/data/pds_level0/"
+
+rsync -av --partial --progress \
+  ./spice_kernels/ \
+  "$CLUSTER_HOST:$CLUSTER_REPO/spice_kernels/"
 ```
 
 Upload the **entire** `data/pds_level0/` directory, including:
@@ -47,7 +50,7 @@ Keep the SUNPULSE, labels, command history, attitude, outages and other ancillar
 files in the volume tree. The pipeline checks the original official inventory,
 not just the merged MAG/ER binaries. File name case must be preserved on Linux.
 
-The original manifests contain absolute Mac paths. The runner relocates catalog
+The original manifests contain absolute local paths. The runner relocates catalog
 paths and archive `relative_path` entries in memory, and stores the relocated
 copies plus source-manifest hashes under the cluster work directory. It does
 not edit the uploaded manifests. The processing engine rechecks every source's
@@ -58,56 +61,50 @@ belong to an earlier code/configuration/path fingerprint and are not needed
 for this upload. Repeated cluster submissions can resume their own verified
 completed shards.
 
-## 2. Set up Python on Kebne
+## 2. Set up Python on the cluster
 
-Use your existing Kebne Python environment. The shared batch setup runs:
+On the login node, replace the placeholders below with your cluster checkout,
+Slurm allocation, module names and existing virtual environment. Set these
+variables in each shell you use to submit jobs. The submission helper and
+both batch scripts use the exported settings to override Kebnekaise defaults.
 
 ```bash
-module purge > /dev/null 2>&1
-module load GCCcore/14.3.0 Python/3.13.5
-source /pfs/proj/nobackup/fs/projnb10/amitis/dany/venv_py313/bin/activate
+cd /path/to/cluster/moonbroom
+export MOONBROOM_ACCOUNT=YOUR_SLURM_ACCOUNT
+export MOONBROOM_MODULES='YOUR_COMPILER_MODULE YOUR_PYTHON_MODULE'
+export MOONBROOM_VENV=/path/to/cluster/venv
+
+module purge
+module load $MOONBROOM_MODULES
+source "$MOONBROOM_VENV/bin/activate"
 ```
 
-If Moonbroom's dependencies are not already installed, install them once on
-the login node after activating that environment:
+To keep an already active environment, replace the module and virtual
+environment steps with `export MOONBROOM_SKIP_MODULES=1` and
+`export MOONBROOM_VENV=''`.
+
+Install any missing dependencies once on the login node. Do not copy your
+local `.venv` to the cluster. Compute jobs do not install packages.
 
 ```bash
-cd /proj/nobackup/amitis/dany/moon/LP_mager/moonbroom
 python -m pip install -e '.[geometry,test]'
 ```
 
-Do not transfer the Mac's `.venv` directory. Both compute jobs and the
-submission helper activate `venv_py313` by default. Package installation is
-not performed inside a compute job.
-
-These module names and the default account, `hpc2n2026-292`, follow the existing
-Kebne batch files. Override them for your current allocation or installation:
-
-```bash
-export MOONBROOM_ACCOUNT=your_project_account
-export MOONBROOM_MODULES='GCCcore/14.3.0 Python/3.13.5'
-export MOONBROOM_VENV=/path/to/cluster/venv
-```
-
-To keep an already active environment, set `MOONBROOM_SKIP_MODULES=1` and
-`MOONBROOM_VENV=''`. Unset old `MOONBROOM_VENV` or `MOONBROOM_PYTHON` overrides
-that point to your Mac or the transferred `.venv` to use the defaults above.
-
 ## 3. Configure directories and prepare support inputs
 
-[`config.json`](config.json) already points the archive, work directory,
-kernels and OMNI cache at `/proj/nobackup/amitis/dany/moon/LP_mager/moonbroom/`.
-Paths to the scientific configuration files resolve relative to the cluster
-JSON, independently of the working directory. The defaults use:
+Edit the first four entries in [`config.json`](config.json) to use absolute
+paths on your cluster. For example, replace the existing checkout prefix
+with `/path/to/cluster/moonbroom` using the actual path from step 1.
+The scientific configuration files resolve relative to `config.json`.
 
-| Input or output | Directory under `/proj/nobackup/amitis/dany/moon/LP_mager/moonbroom/` |
+| Input or output | Example path relative to the cluster checkout |
 | --- | --- |
 | Uploaded local download | `data/pds_level0/` |
 | Pinned timing kernels | `spice_kernels/` |
 | Raw one-minute OMNI cache | `data/omni_hro_1min/` |
-| Cluster work directory | `output/kebne_lp/` |
-| Pseudo-calibrated shards | `output/kebne_lp/mission_processed_sunpulse/` |
-| Shue magnetopause analysis | `output/kebne_lp/magnetopause_survey/` |
+| Cluster work directory | `output/lp_run/` |
+| Pseudo-calibrated shards | `output/lp_run/mission_processed_sunpulse/` |
+| Shue magnetopause analysis | `output/lp_run/magnetopause_survey/` |
 
 You can instead point the JSON at your project storage without placing the
 archive inside the Git checkout. The work directory must be separate from
@@ -118,7 +115,7 @@ The scientific settings are read from the existing files in `configs/`:
 `auxiliary_data.json`. The cluster runner overrides their directory links so
 the survey consumes this cluster run's calibrated shards. It retains the
 accepted banks, shard size, context halo, quality policy and Shue settings.
-Resolved copies are recorded under `output/kebne_lp/configs/`. A changed
+Resolved copies are recorded under `output/lp_run/configs/`. A changed
 configuration requires a new work directory.
 
 Prepare the kernels and the 19 monthly OMNI HRO files once on the login node:
@@ -136,12 +133,12 @@ python cluster_tools/run_pipeline.py prepare
 ```
 
 The raw OMNI cache and its `.asc.json` sidecars can be copied from a local run.
-The upstream CSV and its path-dependent provenance are generated afresh on
-Kebne. OMNI supplies the published dynamic pressure and GSM Bz at Earth's
+The upstream CSV and its path-dependent provenance are regenerated on
+the cluster. OMNI supplies the published dynamic pressure and GSM Bz at Earth's
 bow-shock nose. The existing survey applies no additional Moon time shift.
 
 The input check verifies the bank prerequisites and pinned kernels. Source
-hash checks are repeated by the processing job. Kebne jobs do not query free
+hash checks are repeated by the processing job. Cluster jobs do not query free
 disk space or stop based on a storage threshold.
 
 ## 4. Submit pseudocalibration followed by the magnetopause analysis
@@ -181,18 +178,19 @@ bash cluster_tools/submit_pipeline.sh pseudocalibration
 bash cluster_tools/submit_pipeline.sh magnetopause
 ```
 
-Direct `sbatch` submission also works without script arguments. From the
-checkout root, create the log directory before Slurm opens its log files:
+For direct `sbatch` submission, pass your account explicitly to override the
+batch header. Run these commands from the cluster checkout root after setting
+the variables in step 2.
 
 ```bash
 mkdir -p log
-sbatch cluster_tools/run_pseudocalibration.sh
+sbatch --account="$MOONBROOM_ACCOUNT" cluster_tools/run_pseudocalibration.sh
 ```
 
-Both batch files find the checkout by searching upward from
-`SLURM_SUBMIT_DIR`, then fall back to
-`/proj/nobackup/amitis/dany/moon/LP_mager/moonbroom`. An explicit first argument
-or `MOONBROOM_REPO_ROOT` overrides this lookup. The optional second argument
+Both batch files search upward from `SLURM_SUBMIT_DIR` for the checkout before
+trying a Kebnekaise-specific fallback. Pass the checkout path as the first
+argument or set `MOONBROOM_REPO_ROOT` to override this lookup.
+The optional second argument
 or `MOONBROOM_CONFIG` selects a different cluster configuration. Direct jobs
 write `log/<jobname>_<jobid>.out` in the submission directory; the submission
 helper instead creates and uses `output/cluster_logs/`.

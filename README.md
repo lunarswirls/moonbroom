@@ -4,10 +4,13 @@ Python tools for postprocessing Lunar Prospector Magnetometer and Electron
 Reflectometer data.
 
 For an LP archive already downloaded locally, use the
-[Kebne/Slurm workflow](cluster_tools/README.md) to upload the files, run
+[Slurm workflow](cluster_tools/README.md) to upload the files, run
 pseudocalibration on the cluster, and queue the OMNI-driven Shue magnetopause
-survey after successful processing. The scripts and cluster configuration live
-in `cluster_tools/`.
+survey after successful processing.
+
+**Access to Kebnekaise is restricted.** Before running the Slurm scripts, set
+up SSH access to your own Slurm cluster and adapt the paths, Python environment,
+and Slurm account in `cluster_tools/` to match your cluster.
 
 ## Install
 
